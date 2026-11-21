@@ -1098,6 +1098,7 @@ class Engine:
                 return False, "stopped", None
             try:
                 stage = tempfile.mkdtemp(prefix=STAGE_PREFIX, dir=dest)
+                self._apply_perm(stage, True, cfg)       # mkdtemp makes it root-only (700); other apps scan it too
             except OSError as e:
                 return False, f"cannot create a work folder in {dest}: {e}", None
             try:
@@ -1111,6 +1112,7 @@ class Engine:
                             if self._slots[slot].get("cancel"):
                                 return False, "stopped", None
                             self._slots[slot]["phase"] = "finishing"
+                    self._perm_tree(stage, cfg)              # final modes/owner BEFORE anything appears in place
                     out = self._merge(stage, dest, cfg, path)
                     if errors:
                         self.log("info", f"Extracted with {tool} after: {' | '.join(errors)}")
@@ -1262,7 +1264,9 @@ class Engine:
                         if not ow:
                             continue
                         os.remove(td)
-                    os.makedirs(td, exist_ok=True)
+                    if not os.path.isdir(td):
+                        os.makedirs(td, exist_ok=True)
+                        self._apply_perm(td, True, cfg)
                 for fn in files:
                     src, dst = os.path.join(cur, fn), os.path.join(tdir, fn)
                     if os.path.lexists(dst):
@@ -1432,6 +1436,23 @@ class Engine:
                 os.chown(path, cfg["uid"], cfg["gid"])
         except OSError as e:
             self._warn_once(("perm", type(e).__name__), f"Permission change failed ({path}): {e}")
+
+    def _perm_tree(self, top, cfg):
+        """Set modes/owner on everything an extractor wrote into a work folder. Extractors run as root with
+        umask 022 and use the modes stored in the archive (644/755, often 600), so without this the files would
+        appear in the share with those modes and owned by root until the folder is finished - long enough for
+        Syncthing, SMB clients and other apps to trip over them."""
+        if not (cfg["set_perms"] or cfg["chown_enabled"]):
+            return
+        for cur, dirs, files in os.walk(top):
+            for dn in dirs:
+                p = os.path.join(cur, dn)
+                if not os.path.islink(p):
+                    self._apply_perm(p, True, cfg)
+            for fn in files:
+                p = os.path.join(cur, fn)
+                if not os.path.islink(p):
+                    self._apply_perm(p, False, cfg)
 
     def _fix_perms(self, d, cfg):
         """The directory itself, the files in it and its immediate sub-folders."""

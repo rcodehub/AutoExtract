@@ -646,6 +646,45 @@ def test_oneoff_root_refused():
     shutil.rmtree(work)
 
 
+def test_perms_before_visible():
+    """Extracted files/folders must appear with the configured modes straight away - not with the extractor's
+    root defaults (644/755/600) until the folder is finished (Syncthing / SMB trip over those)."""
+    import stat as _st
+    work, eng = fresh()
+    src = os.path.join(work, "src")
+    os.makedirs(f"{src}/Rel")
+    make_zip(f"{src}/Rel/a.zip", {"Show/Sub/info.nfo": "x", "Show/ep.mkv": "v"})
+    make_zip(f"{src}/Rel/slow.zip", {"s.txt": "s"})
+    real = eng.tools["unzip"]
+    fake = os.path.join(work, "unzip-slow")
+    open(fake, "w").write("#!/bin/sh\ncase \"$*\" in *slow.zip*) sleep 4;; esac\nexec %s \"$@\"\n" % real)
+    os.chmod(fake, 0o755)
+    eng.tools = dict(eng.tools, unzip=fake, **{"7z": None})
+    old = os.umask(0o022)
+    try:
+        assert eng.start(base_cfg(sources=[src], threads=2, set_perms=True, file_mode="666", dir_mode="777"), "test")
+        for _ in range(60):
+            if os.path.exists(f"{src}/Rel/Show/Sub/info.nfo"):
+                break
+            time.sleep(0.1)
+        mid = {}
+        for dp, dn, fn in os.walk(src):
+            for n in dn + fn:
+                p = os.path.join(dp, n)
+                if n.endswith(".zip"):
+                    continue                       # the downloaded archives themselves are fixed at the end
+                mid[os.path.relpath(p, src)] = _st.S_IMODE(os.lstat(p).st_mode)
+        still_running = eng.running
+        eng.thread.join(30)
+    finally:
+        os.umask(old)
+    bad = {k: oct(v) for k, v in mid.items() if v not in (0o666, 0o777)}
+    check("perms: extracted items (and the work folder) already have the final modes during the scan",
+          still_running and "Rel/Show/Sub/info.nfo" in mid and not bad, (still_running, bad, sorted(mid)))
+    shutil.rmtree(work)
+
+
+
 if __name__ == "__main__":
     print("tools:", {k: bool(v) for k, v in Engine(tempfile.mkdtemp(), os.devnull).tools.items()})
     for fn in (test_settings, test_nested_delete_and_perms, test_move_mode, test_dry_run,
@@ -653,7 +692,7 @@ if __name__ == "__main__":
                test_broken_archive, test_volumes, test_nested_remembered_between_runs, test_stats,
                test_recycle_bin, test_oneoff, test_cancel_one, test_future_dated,
                test_overwrite_off_keeps_archive, test_keep_mode, test_failed_remembered, test_cancelled_skip_counts_done,
-               test_unexpected_error, test_dry_run_leaves_stages, test_oneoff_root_refused):
+               test_unexpected_error, test_dry_run_leaves_stages, test_oneoff_root_refused, test_perms_before_visible):
         fn()
     print("\nALL PASSED" if not FAILS else f"\nFAILED: {FAILS}")
     sys.exit(1 if FAILS else 0)

@@ -67,7 +67,7 @@ Only change the *Host Path* side of the paths. On first start `/downloads` is se
 | Junk file patterns | `*.diz` | One per line, case-insensitive wildcards (`*.nfo`, `Thumbs.db`, `*sample*`). Applies to every scanned folder, so keep them specific |
 | Folders to skip | `@eaDir`, `.Recycle.Bin`, `#recycle`, `.Trash*` | Folder names to ignore |
 | Set permissions | on, 666 / 777 | File and folder modes for processed files and folders |
-| Also set the owner | off, 99:100 | `nobody:users` on Unraid |
+| Also set the owner | on, 99:100 | `nobody:users` on Unraid. Recommended: otherwise extracted files belong to root, and apps running as 99:100 (e.g. Syncthing) report permission errors when they try to change their permissions or dates |
 
 \* On a fresh install: **move** if `/trash` is mapped, otherwise the **Recycle Bin** if the share's root can be reached, otherwise **delete**.
 

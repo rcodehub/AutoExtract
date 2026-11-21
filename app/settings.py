@@ -28,7 +28,7 @@ DEFAULTS = {
     "set_perms": True,                # chmod everything that was processed
     "file_mode": "666",
     "dir_mode": "777",
-    "chown_enabled": False,           # also set the owner
+    "chown_enabled": True,            # also set the owner (Unraid: nobody:users) - new installs; saved settings keep theirs
     "uid": 99,                        # Unraid: nobody
     "gid": 100,                       # Unraid: users
 }

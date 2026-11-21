@@ -2,6 +2,10 @@
 
 Newest first. The latest entries are copied into the Unraid template (shown in Community Applications) each time an image is published.
 
+### 2026-11-21
+- **Permissions:** extracted files and folders now get your permissions (and owner) before they appear in the folder. Before, they showed up with root's defaults (folders `drwxr-xr-x`, files `-rw-r--r--` or `-rw-------`) until the whole folder was finished, and the hidden work folder was root-only - Syncthing and other apps running as 99:100 reported permission errors on them.
+- **Also set the owner** (99:100, nobody:users) is now on for new installs. Existing installs keep their setting - turn it on in Settings if other apps (e.g. Syncthing) work on the extracted files.
+
 ### 2026-11-08
 - **Folder per archive:** an archive that only holds pieces of other archives (for example `release1.zip` ... `release20.zip`, each holding one `release.partNN.rar`) is now extracted in place, so the pieces stay together and the set can be extracted. If some archives in the folder are still too new, the set waits until they are ready.
 
