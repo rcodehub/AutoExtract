@@ -93,7 +93,7 @@ def creds_ok(user, password):
 
 @app.before_request
 def require_login():
-    if not AUTH_ON or request.path in ("/health", "/login", "/static/theme.js"):
+    if not AUTH_ON or request.path in ("/health", "/login", "/static/theme.js", "/static/styles.css"):
         return None
     if session.get("ok"):
         return None

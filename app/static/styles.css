@@ -657,3 +657,8 @@ html[data-style="editorial"] .err { background: none; border-left: 3px solid var
   html[data-style="editorial"] nav button { padding: 11px 12px 10px; letter-spacing: .12em; }
   html[data-style="editorial"] .chips b { font-size: 34px; }
 }
+
+/* login button keeps the accent in every style */
+html:is([data-style="console"], [data-style="cockpit"])[data-mode] form button { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+html[data-style="console"][data-mode] form button { border-color: var(--ink); }
+html[data-style="console"][data-mode] form button:hover { background: var(--ink); color: var(--bg); }
