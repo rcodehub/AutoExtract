@@ -552,7 +552,7 @@ html[data-style="editorial"] header .wrap { justify-content: center; }
 html[data-style="editorial"] header .wrap::before, html[data-style="editorial"] header .wrap::after, html[data-style="editorial"] header .buildtag {
   order: 3; flex: 0 0 auto; text-transform: uppercase; font: 600 11.5px/1.4 var(--sans); letter-spacing: .18em; color: var(--muted); padding: 10px 0 11px; margin: 0; }
 html[data-style="editorial"] header .wrap::before { content: var(--dl-date, ""); }
-html[data-style="editorial"] header .wrap::after { content: "\00b7 " var(--dl-app, "") " edition"; }
+html[data-style="editorial"] header .wrap::after { content: "\00b7\00a0" var(--dl-app, "") " edition"; }
 html[data-style="editorial"] header .buildtag { display: flex; gap: .5em; border: 0; background: none; }
 html[data-style="editorial"] header .buildtag::before { content: "\00b7"; }
 html[data-style="editorial"] header .buildtag a { text-decoration: underline dotted; text-underline-offset: 3px; }
