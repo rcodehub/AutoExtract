@@ -234,10 +234,10 @@ def api_log():
 
 UI_PATH = os.path.join(CONFIG_DIR, "ui.json")
 UI_DEFAULTS = {"theme": "default", "radius": 10, "density": "comfortable", "font": "", "shadow": "none",
-               "width": "wide", "mode": "auto"}
+               "width": "wide", "mode": "auto", "style": "classic"}
 UI_CHOICES = {"density": ("compact", "comfortable", "spacious"), "font": ("", "system", "rounded", "serif", "mono"),
               "shadow": ("none", "soft", "strong"), "width": ("standard", "wide", "full"),
-              "mode": ("auto", "light", "dark")}
+              "mode": ("auto", "light", "dark"), "style": ("classic", "console", "cockpit", "editorial")}
 UI_THEMES = ("default", "unraid", "midnight", "nord", "dracula", "solarized", "forest", "rose", "glass",
              "contrast", "terminal")
 
