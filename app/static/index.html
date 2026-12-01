@@ -119,6 +119,7 @@ td.n { width: 70px; white-space: nowrap; } td.t { width: 80px; white-space: nowr
 .banner.ok { background: var(--accent-soft); color: var(--accent); }
 .fail { padding: 6px 0; border-bottom: 1px solid var(--line); } .fail:last-child { border: 0; }
 .fail .err { color: var(--bad); font-size: 13px; }
+.fail .path, .fail .err { overflow-wrap: anywhere; }
 /* settings */
 .field { margin: 0 0 14px; }
 .field > label { display: block; font-weight: 600; margin-bottom: 4px; }
@@ -249,7 +250,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
     <section class="card">
       <h2>Threads</h2>
       <table><thead><tr><th>Thread</th><th>Working on</th><th style="text-align:right">Time</th><th></th></tr></thead>
-        <tbody id="threads"><tr><td colspan="4" class="idle">Not running</td></tr></tbody></table>
+        <tbody id="threads"><tr><td colspan="4" class="idle none">Not running</td></tr></tbody></table>
     </section>
 
     <section class="card" id="waitCard" hidden>
@@ -1139,9 +1140,10 @@ function styleHook(e) {
   root.style.setProperty("--pct-txt", '"' + Math.round(pct) + '%"');
   root.style.setProperty("--gauge-sub", '"' + e.done + " of " + e.found + '"');
   const d = new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-  const build = ($("build").textContent || "").trim();
   const app = (document.querySelector("header h1") || {}).textContent || "";
-  root.style.setProperty("--dateline", JSON.stringify(d + (build ? " \u00b7 " + build : "") + " \u00b7 " + app + " edition"));
+  root.style.setProperty("--dl-date", JSON.stringify(d));
+  root.style.setProperty("--dl-app", JSON.stringify(app));
+  document.querySelectorAll(".cards .big, .cards .path, .tile .v").forEach((el) => el.toggleAttribute("data-empty", el.textContent.trim() === "-"));
 }
 
 // ---------------------------------------------------------------- appearance

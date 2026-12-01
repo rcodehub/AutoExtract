@@ -93,7 +93,7 @@ def creds_ok(user, password):
 
 @app.before_request
 def require_login():
-    if not AUTH_ON or request.path in ("/health", "/login", "/static/theme.js", "/static/styles.css"):
+    if not AUTH_ON or request.path in ("/health", "/login", "/static/theme.js", "/static/styles.css", "/api/ui/look"):
         return None
     if session.get("ok"):
         return None
@@ -281,6 +281,12 @@ def api_ui():
         except OSError as e:
             return jsonify(error=f"Could not save the look: {e}"), 500
         return jsonify(ok=True, ui=ui)
+    return jsonify(ui=load_ui())
+
+
+@app.route("/api/ui/look")
+def api_ui_look():
+    """The saved look only (cosmetic, no secrets). Open without a login so the login page can match the app."""
     return jsonify(ui=load_ui())
 
 
