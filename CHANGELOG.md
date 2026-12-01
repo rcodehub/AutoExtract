@@ -2,6 +2,9 @@
 
 Newest first. The latest entries are copied into the Unraid template (shown in Community Applications) each time an image is published.
 
+### 2026-11-30
+- **Three new looks** in the Appearance panel (new **Style** chooser at the top): **Console** (industrial control panel: hard borders, block type, segmented progress, numbered tabs, terminal log), **Cockpit** (side rail, radial progress gauge, LED status, lanes for each thread, readout counters; a bottom tab bar on phones) and **Editorial** (the morning paper: serif masthead with the date, columns instead of cards, print tables, log as a column of dispatches). The colour theme still sets the accent colour, light/dark/auto works in all of them, and **Classic** is unchanged and stays the default. Corners, spacing, font and shadows are set by the style and are greyed out while one of the new looks is on.
+
 ### 2026-11-21
 - **Permissions:** extracted files and folders now get your permissions (and owner) before they appear in the folder. Before, they showed up with root's defaults (folders `drwxr-xr-x`, files `-rw-r--r--` or `-rw-------`) until the whole folder was finished, and the hidden work folder was root-only - Syncthing and other apps running as 99:100 reported permission errors on them.
 - **Also set the owner** (99:100, nobody:users) is now on for new installs. Existing installs keep their setting - turn it on in Settings if other apps (e.g. Syncthing) work on the extracted files.
