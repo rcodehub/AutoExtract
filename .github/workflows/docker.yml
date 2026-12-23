@@ -58,7 +58,7 @@ jobs:
             type=ref,event=branch,enable=${{ github.ref_name != github.event.repository.default_branch }}
       - id: build
         run: echo "date=$(date -u +%Y-%m-%dT%H:%MZ)" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
