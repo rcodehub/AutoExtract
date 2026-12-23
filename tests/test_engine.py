@@ -104,9 +104,18 @@ def test_nested_delete_and_perms():
     check("perms: dirs 777", all(stat.S_IMODE(os.stat(d).st_mode) == 0o777
                                  for d in [src, f"{src}/a", f"{src}/b"]))
     log = [e["msg"] for e in eng.log_since(0, 1000)]
-    order = [i for i, m in enumerate(log) if m.startswith("Directory:")]
-    dirs = [log[i] for i in order]
-    check("order: one directory fully done before the next",
+    dirs = [m for m in log if m.startswith("Directory:")]
+    check("order (3 threads): the source first, a sub-folder only after its parent, every folder once",
+          dirs[0] == f"Directory: {src}" and len(dirs) == 4 and len(set(dirs)) == 4
+          and dirs.index(f"Directory: {src}/a") < dirs.index(f"Directory: {src}/a/sub"), dirs)
+    shutil.rmtree(work)
+    # with 1 thread the order is exactly the old one: one directory fully done, then its sub-folders, then the next
+    work, eng = fresh()
+    src = os.path.join(work, "src")
+    build_tree(src)
+    run(eng, base_cfg(sources=[src], threads=1))
+    dirs = [e["msg"] for e in eng.log_since(0, 1000) if e["msg"].startswith("Directory:")]
+    check("order (1 thread): one directory fully done before the next",
           dirs == [f"Directory: {src}", f"Directory: {src}/a", f"Directory: {src}/a/sub", f"Directory: {src}/b"], dirs)
     shutil.rmtree(work)
 
@@ -685,6 +694,115 @@ def test_perms_before_visible():
 
 
 
+def mkzip(path, files):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    make_zip(path, files)
+
+
+def slow_unzip(work, secs, log):
+    """An unzip that records when it runs and waits, so overlap can be measured."""
+    real = shutil.which("unzip")
+    p = os.path.join(work, "unzip-slow")
+    with open(p, "w") as f:
+        f.write(f'#!/bin/sh\necho "start $(date +%s.%N)" >> "{log}"\nsleep {secs}\n"{real}" "$@"; rc=$?\n'
+                f'echo "end $(date +%s.%N)" >> "{log}"\nexit $rc\n')
+    os.chmod(p, 0o755)
+    return p
+
+
+def max_overlap(log):
+    ev = []
+    for line in open(log).read().split("\n"):
+        if line:
+            k, t = line.split()
+            ev.append((float(t), 1 if k == "start" else -1))
+    cur = best = 0
+    for _, d in sorted(ev, key=lambda x: (x[0], x[1])):
+        cur += d
+        best = max(best, cur)
+    return best
+
+
+def test_parallel_folders():
+    """Many sub-folders with one archive each (the user's layout): several folders run at once, the total never
+    goes above Threads, a sub-folder never starts before its parent is finished."""
+    work, eng = fresh()
+    src = os.path.join(work, "src")
+    for i in range(8):
+        mkzip(f"{src}/Show{i}/ep{i}.zip", {f"ep{i}.mkv": "v"})
+    inner = os.path.join(work, "inner.zip")
+    make_zip(inner, {"deep.txt": "d"})
+    mkzip(f"{src}/Nested/outer.zip", {"Sub/inner.zip": ("file", inner)})   # Sub/ only exists after extraction
+    rec = os.path.join(work, "times.log")
+    eng.tools = dict(eng.tools, unzip=slow_unzip(work, 1.5, rec), **{"7z": None})
+    t0 = time.time()
+    s = run(eng, base_cfg(sources=[src], threads=4))
+    took = time.time() - t0
+    t = tree(src)
+    check("parallel folders: everything extracted, nothing failed",
+          s["extracted"] == 10 and s["failed"] == 0 and all(f"Show{i}/ep{i}.mkv" in t for i in range(8))
+          and "Nested/Sub/deep.txt" in t, (s["extracted"], s["failed"], t))
+    ov = max_overlap(rec)
+    check("parallel folders: 4 archives from different folders at the same time, never more", ov == 4, ov)
+    check("parallel folders: much faster than one at a time (10 x 1.5 s)", took < 10, round(took, 1))
+    log = [e["msg"] for e in eng.log_since(0, 2000)]
+    done_outer = next(i for i, m in enumerate(log) if m.startswith("Done: outer.zip"))
+    start_sub = next(i for i, m in enumerate(log) if m == f"Directory: {src}/Nested/Sub")
+    check("parallel folders: a folder created by extraction is processed after its parent", start_sub > done_outer)
+    check("parallel folders: status is idle afterwards", s["current_dirs"] == [] and s["current_dir"] == "", s["current_dirs"])
+    shutil.rmtree(work)
+
+    # 1 thread: strictly one at a time
+    work, eng = fresh()
+    src = os.path.join(work, "src")
+    for i in range(3):
+        mkzip(f"{src}/F{i}/a{i}.zip", {"x.txt": "x"})
+    rec = os.path.join(work, "times.log")
+    eng.tools = dict(eng.tools, unzip=slow_unzip(work, 0.5, rec), **{"7z": None})
+    run(eng, base_cfg(sources=[src], threads=1))
+    check("parallel folders: Threads = 1 extracts one archive at a time", max_overlap(rec) == 1, max_overlap(rec))
+    shutil.rmtree(work)
+
+
+def test_parallel_retry_and_stop():
+    """'Retry on its own' goes through the shared pool (limit holds), a failed folder doesn't stop the others,
+    and Stop ends a scan that is busy in several folders."""
+    work, eng = fresh()
+    src = os.path.join(work, "src")
+    for i in range(6):
+        os.makedirs(f"{src}/B{i}")
+        open(f"{src}/B{i}/bad{i}.zip", "wb").write(b"PK\x03\x04 nope" * 40)   # fails, then retried alone
+        mkzip(f"{src}/B{i}/good{i}.zip", {f"g{i}.txt": "g"})
+    rec = os.path.join(work, "times.log")
+    eng.tools = dict(eng.tools, unzip=slow_unzip(work, 0.4, rec), **{"7z": None})
+    s = run(eng, base_cfg(sources=[src], threads=3))
+    t = tree(src)
+    check("parallel retry: good archives extracted in every folder, bad ones failed and left in place",
+          all(f"B{i}/g{i}.txt" in t and f"B{i}/bad{i}.zip" in t for i in range(6)) and s["failed"] == 6
+          and s["result"] == "completed", (s["failed"], s["result"]))
+    check("parallel retry: retries count toward the thread limit", max_overlap(rec) <= 3, max_overlap(rec))
+    shutil.rmtree(work)
+
+    work, eng = fresh()
+    src = os.path.join(work, "src")
+    for i in range(8):
+        mkzip(f"{src}/S{i}/s{i}.zip", {"x.txt": "x"})
+    eng.tools = dict(eng.tools, unzip=slow_unzip(work, 30, os.path.join(work, "t.log")), **{"7z": None})
+    assert eng.start(base_cfg(sources=[src], threads=4), "test")
+    time.sleep(2)
+    busy = len(eng.snapshot()["current_dirs"])
+    t0 = time.time()
+    eng.stop()
+    eng.thread.join(30)
+    s = eng.snapshot()
+    check("parallel stop: 4 folders busy, Stop ends the scan quickly, nothing changed",
+          busy == 4 and not eng.running and time.time() - t0 < 15 and s["result"] == "stopped"
+          and all(f"S{i}/s{i}.zip" in tree(src) for i in range(8)) and not stage_dirs(src),
+          (busy, round(time.time() - t0, 1), s["result"]))
+    shutil.rmtree(work)
+
+
+
 if __name__ == "__main__":
     print("tools:", {k: bool(v) for k, v in Engine(tempfile.mkdtemp(), os.devnull).tools.items()})
     for fn in (test_settings, test_nested_delete_and_perms, test_move_mode, test_dry_run,
@@ -692,7 +810,8 @@ if __name__ == "__main__":
                test_broken_archive, test_volumes, test_nested_remembered_between_runs, test_stats,
                test_recycle_bin, test_oneoff, test_cancel_one, test_future_dated,
                test_overwrite_off_keeps_archive, test_keep_mode, test_failed_remembered, test_cancelled_skip_counts_done,
-               test_unexpected_error, test_dry_run_leaves_stages, test_oneoff_root_refused, test_perms_before_visible):
+               test_unexpected_error, test_dry_run_leaves_stages, test_oneoff_root_refused, test_perms_before_visible,
+               test_parallel_folders, test_parallel_retry_and_stop):
         fn()
     print("\nALL PASSED" if not FAILS else f"\nFAILED: {FAILS}")
     sys.exit(1 if FAILS else 0)

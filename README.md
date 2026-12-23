@@ -57,7 +57,7 @@ Only change the *Host Path* side of the paths. On first start `/downloads` is se
 | Source folders | `/downloads` | Folders to scan, including sub-folders. Use container paths (`/downloads`, not `/mnt/user/…`) |
 | Scan automatically / interval | off / 60 min | Interval counts from the end of the previous scan |
 | Also scan at container start | off | |
-| Threads | 4 | Archives extracted at the same time in one folder. 2–4 suits spinning disks |
+| Threads | 4 | Archives extracted at the same time, from one folder or several folders at once (a sub-folder starts after the folder it is in). 1 = one at a time, folder by folder. 2–4 suits spinning disks |
 | Skip archives newer than | 5 min | Leaves archives that changed recently for a later scan, so downloads still in progress aren't touched. Archives that came out of other archives are never skipped. 0 = off |
 | Max nested levels | 25 | Safety limit for archives inside archives |
 | Overwrite existing files | on | Off keeps existing files |
@@ -76,9 +76,9 @@ Only change the *Host Path* side of the paths. On first start `/downloads` is se
 
 ## How it works
 
-Each source folder is processed one directory at a time. AutoExtract extracts every archive in the directory, cleans junk and rescans the same directory for newly extracted archives. When the directory is clean it moves on to the sub-folders.
+Each directory is processed on its own: AutoExtract extracts every archive in it, cleans junk and rescans the same directory for newly extracted archives. When the directory is clean, its sub-folders are queued. Several directories are worked on at the same time (up to the **Threads** setting); a sub-folder only starts once the folder it is in is finished.
 
-Archives in a directory are extracted in parallel. Each one goes into its own hidden work folder (`.autoextract-…`) and is then moved into place, so parallel extractions never collide. Zip, 7z and tar files go before RAR files, because they often contain the RAR parts.
+Archives are extracted in parallel, across all the directories being worked on, never more than **Threads** at once. Each one goes into its own hidden work folder (`.autoextract-…`) and is then moved into place, so parallel extractions never collide. Zip, 7z and tar files go before RAR files, because they often contain the RAR parts.
 
 Extractors are RarLab `unrar` for RAR, 7-Zip for 7z and split archives, `unzip` for zip and GNU `tar` for tarballs. If one fails, 7-Zip tries next. If an archive still fails, it is retried once on its own, then left in place and listed with the reason (damaged, missing part, wrong password, …).
 

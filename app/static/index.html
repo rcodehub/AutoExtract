@@ -227,7 +227,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
     <div class="grid cards">
       <div class="card"><h3>Next scan</h3><div id="next" class="big">-</div><div id="nextSub" class="muted small"></div></div>
       <div class="card"><h3>Last scan</h3><div id="last" class="big">-</div><div id="lastSub" class="muted small"></div></div>
-      <div class="card"><h3>Current folder</h3><div id="curdir" class="path">-</div><div id="curpass" class="muted small"></div></div>
+      <div class="card"><h3>Current folder(s)</h3><div id="curdir" class="path">-</div><div id="curpass" class="muted small"></div></div>
     </div>
 
     <section class="card">
@@ -307,7 +307,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
       <h2>Performance &amp; safety</h2>
       <div class="two">
         <div class="field"><label for="threads_in">Threads</label><input type="number" class="num" id="threads_in" min="1" max="32">
-          <div class="hint">Archives extracted at the same time within one folder. 2-4 is usually best on spinning disks.</div></div>
+          <div class="hint">Archives extracted at the same time - from one folder or from several folders at once (a sub-folder starts after the folder it is in). 1 = one archive at a time, folder by folder. 2-4 is usually best on spinning disks.</div></div>
         <div class="field"><label for="min_age_minutes">Skip archives newer than (minutes)</label><input type="number" class="num" id="min_age_minutes" min="0">
           <div class="hint">Leaves archives that changed in the last N minutes for a later scan, so a download or copy that is still in progress is not extracted half-written. Archives that came out of another archive are never skipped. Skipped files are listed in the log. 0 = never skip (fine if your downloader only puts finished files in the scanned folder).</div></div>
         <div class="field"><label for="max_passes">Max nested levels per folder</label><input type="number" class="num" id="max_passes" min="1" max="100">
@@ -587,8 +587,10 @@ function renderStatus(d) {
     $("last").textContent = label + (e.dry_run ? " (dry run)" : "");
     $("lastSub").textContent = ago(e.finished_at - serverSkew) + (e.message ? " - " + e.message : "");
   } else if (!running) { $("last").textContent = "-"; $("lastSub").textContent = e.finished_at ? "" : "no scan since the container started"; }
-  $("curdir").textContent = e.current_dir || "-";
-  $("curpass").textContent = e.current_dir ? "nesting pass " + e.pass : "";
+  const dirs = e.current_dirs && e.current_dirs.length ? e.current_dirs : (e.current_dir ? [e.current_dir] : []);
+  $("curdir").textContent = dirs.length ? dirs.join("\n") : "-";
+  $("curdir").style.whiteSpace = "pre-line";
+  $("curpass").textContent = dirs.length > 1 ? dirs.length + " folders at the same time" : (dirs.length ? "nesting pass " + e.pass : "");
 
   // progress
   $("cDone").textContent = e.done; $("cFound").textContent = e.found; $("cLeft").textContent = e.remaining;
