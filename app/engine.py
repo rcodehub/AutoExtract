@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import mounts
 from stats import Stats
@@ -203,6 +203,7 @@ class Engine:
         self._slots = []
         self._dir_sets = {}          # folder -> archive sets found in it at the start of the current pass
         self._made = {}              # wrapper folder created in this run -> the archive set that created it
+        self._active_dirs = []       # folders being processed right now (several when threads > 1)
         self._inplace = {}           # archive pieces extracted in place (this run and earlier ones) -> signature
         self._held_by = {}           # held set -> names of the too-new archives it waits for
         self._held = set()           # archive sets waiting for pieces still inside too-new archives
@@ -258,7 +259,7 @@ class Engine:
         return {
             "state": "idle", "trigger": None, "dry_run": False,
             "started_at": None, "finished_at": None, "result": None, "message": "",
-            "current_dir": "", "pass": 0,
+            "current_dir": "", "current_dirs": [], "pass": 0,
             "extracted": 0, "junk": 0, "slots": [], "files_out": 0, "bytes_out": 0, "bytes_in": 0,
         }
 
@@ -333,6 +334,7 @@ class Engine:
             self._skip_logged = set()
             self._dir_sets = {}
             self._made = {}
+            self._active_dirs = []
             self._parents = {}
             self._held = set()
             self._held_by = {}
@@ -425,11 +427,8 @@ class Engine:
             self.log("info", f"Found {len(self.seen)} archive(s) to start with"
                              f" ({len(self.deferred)} too recent, skipped for now)")
 
-            with ThreadPoolExecutor(max_workers=cfg["threads"]) as pool:
-                for s in sources:
-                    if self.stop_event.is_set():
-                        break
-                    self._process_dir(s, s, cfg, pool)
+            with ThreadPoolExecutor(max_workers=cfg["threads"], thread_name_prefix="extract") as pool:
+                self._walk(sources, cfg, pool)
             if self.stop_event.is_set():
                 result = "stopped"
         except Exception as e:  # noqa: BLE001 - report any failure to the UI
@@ -497,6 +496,7 @@ class Engine:
             st["result"] = result
             st["message"] = message
             st["current_dir"] = ""
+            st["current_dirs"] = []
             st["pass"] = 0
             entry = {
                 "started_at": st["started_at"], "finished_at": st["finished_at"],
@@ -720,12 +720,69 @@ class Engine:
                 "or only pieces of other archives (then in place)")
 
     # ------------------------------------------------------------ one directory
-    def _process_dir(self, d, root, cfg, pool):
-        if self.stop_event.is_set():
-            return
-        dry = cfg["dry_run"]
+    def _walk(self, sources, cfg, pool):
+        """Process the folders of every source, up to `threads` folders at the same time. A folder's sub-folders
+        are only started once the folder itself is finished (extraction can create them), and they go to the
+        front of the queue, so with 1 thread the order is the same as before: one folder fully, then its
+        sub-folders, then the next. Archives of all folders share `pool`, so no more than `threads` archives
+        are ever extracted at once."""
+        n = max(1, cfg["threads"])
+        queue = deque((s, s) for s in sources)
+        running = {}
+        with ThreadPoolExecutor(max_workers=n, thread_name_prefix="folder") as fpool:
+            while queue or running:
+                while queue and len(running) < n and not self.stop_event.is_set():
+                    d, root = queue.popleft()
+                    running[fpool.submit(self._folder_task, d, root, cfg, pool)] = (d, root)
+                if not running:
+                    break
+                done, _ = wait(running, return_when=FIRST_COMPLETED)
+                for f in sorted(done, key=lambda x: running[x][0]):
+                    _, root = running.pop(f)
+                    subs = f.result() or []          # _folder_task never raises
+                    queue.extendleft(reversed([(x, root) for x in subs]))
+
+    def _folder_task(self, d, root, cfg, pool):
+        """One folder; returns its sub-folders. An unexpected error skips the rest of this folder only."""
         with self.lock:
-            self.status["current_dir"] = d
+            self._active_dirs.append(d)
+            self._set_current()
+        try:
+            return self._process_dir(d, root, cfg, pool)
+        except Exception as e:  # noqa: BLE001 - one folder must never stop the others
+            self.log("error", f"Folder left unfinished after an unexpected error: {d} - {e}")
+            return self._subfolders(d, cfg)
+        finally:
+            with self.lock:
+                if d in self._active_dirs:
+                    self._active_dirs.remove(d)
+                self._set_current()
+
+    def _set_current(self):
+        """(under self.lock) the folders being worked on, for the status page."""
+        dirs = list(self._active_dirs)
+        self.status["current_dirs"] = dirs
+        self.status["current_dir"] = dirs[-1] if dirs else ""
+
+    def _subfolders(self, d, cfg):
+        try:
+            subs = sorted(e.path for e in os.scandir(d)
+                          if e.is_dir(follow_symlinks=False) and not self._excluded(e.name, cfg))
+        except OSError as e:
+            self.log("warn", f"Cannot read {d}: {e}")
+            return []
+        return [x for x in subs if x not in cfg.get("_skip_dirs", ())]
+
+    def _alone(self, pool, a, root, cfg):
+        """Run one archive "on its own" (nothing else of this folder at the same time) - through the shared
+        pool, so the thread limit holds while other folders are busy."""
+        return pool.submit(self._work, a, root, cfg, True).result()
+
+    def _process_dir(self, d, root, cfg, pool):
+        """Everything for one folder (not its sub-folders); returns the sub-folders to do next."""
+        if self.stop_event.is_set():
+            return []
+        dry = cfg["dry_run"]
         self.log("info", f"Directory: {d}")
 
         if not dry:
@@ -735,7 +792,7 @@ class Engine:
             self._dir_sets.pop(d, None)
         for p in range(1, cfg["max_passes"] + 1):
             if self.stop_event.is_set():
-                return
+                return []
             with self.lock:
                 self.status["pass"] = p
             todo = []
@@ -771,9 +828,9 @@ class Engine:
                     pending = [a for a in pending if a not in early]
                     for a in early:
                         if self.stop_event.is_set():
-                            return
+                            return []
                         self.log("info", f"Retrying on its own, before the RAR sets that may need it: {a}")
-                        if self._work(a, root, cfg, True) == "ok":
+                        if self._alone(pool, a, root, cfg) == "ok":
                             did += 1
                     if did:                  # new pieces may have arrived: look at the folder again
                         self._clean_junk(d, root, cfg)
@@ -791,9 +848,9 @@ class Engine:
                 retry, pending = [a for a in pending if os.path.exists(a)], []
                 for a in retry:          # one at a time, after everything else in the folder
                     if self.stop_event.is_set():
-                        return
+                        return []
                     self.log("info", f"Retrying on its own: {a}")
-                    if self._work(a, root, cfg, True) == "ok":
+                    if self._alone(pool, a, root, cfg) == "ok":
                         did += 1
             self._clean_junk(d, root, cfg)
             if dry or (did == 0 and not pending):   # nothing new came out -> directory is finished
@@ -805,17 +862,9 @@ class Engine:
 
         if not dry and not self.stop_event.is_set():
             self._fix_perms(d, cfg)
-
-        try:
-            subs = sorted(e.path for e in os.scandir(d)
-                          if e.is_dir(follow_symlinks=False) and not self._excluded(e.name, cfg))
-        except OSError as e:
-            self.log("warn", f"Cannot read {d}: {e}")
-            subs = []
-        for s in subs:
-            if s in cfg.get("_skip_dirs", ()):
-                continue
-            self._process_dir(s, root, cfg, pool)
+        if self.stop_event.is_set():
+            return []
+        return self._subfolders(d, cfg)
 
     # ------------------------------------------------------------ worker
     def _acquire_slot(self, path):
