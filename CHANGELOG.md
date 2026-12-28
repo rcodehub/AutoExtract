@@ -2,6 +2,9 @@
 
 Newest first. The latest entries are copied into the Unraid template (shown in Community Applications) each time an image is published.
 
+### 2026-12-28
+- Tailscale: behind *Serve* or *Funnel* (Unraid's *Use Tailscale* on the container) each device now has its own failed-login count and shows up with its own address in the log, instead of all visitors sharing one. The README explains both ways to reach the app over Tailscale.
+
 ### 2026-12-22
 - **Threads now work across folders:** up to that many folders are extracted at the same time (a sub-folder starts once the folder it is in is finished), so a folder of sub-folders with one archive each no longer goes one archive at a time. The total never goes above the Threads setting; 1 keeps the old one-at-a-time order. The Status page lists every folder being worked on. A folder that hits an unexpected error no longer stops the rest of the scan.
 - Fixed: the container exited right after starting when **Use Tailscale** was turned on in Unraid. Unraid's Tailscale option re-runs the image's start command in a way that broke it; the app now starts from a small script that works with and without Tailscale.
